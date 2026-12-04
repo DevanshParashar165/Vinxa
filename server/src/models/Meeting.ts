@@ -18,6 +18,10 @@ export interface IMeeting extends Document {
   shareToken?: string | null;
   transcriptPdfUrl?: string | null;
   summaryPdfUrl?: string | null;
+  inviteTokenHash?: string | null;
+  inviteExpiresAt?: Date | null;
+  inviteRevoked?: boolean;
+  hostIdentity?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +43,10 @@ const meetingSchema = new Schema<IMeeting>(
     shareToken: { type: String, unique: true, sparse: true },
     transcriptPdfUrl: { type: String, default: null },
     summaryPdfUrl: { type: String, default: null },
+    inviteTokenHash: { type: String, unique: true, sparse: true },
+    inviteExpiresAt: { type: Date, default: null },
+    inviteRevoked: { type: Boolean, default: false },
+    hostIdentity: { type: String, default: null },
   },
   { timestamps: true }
 );

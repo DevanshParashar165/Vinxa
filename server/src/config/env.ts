@@ -17,6 +17,14 @@ const envSchema = z.object({
   LLM_PROVIDER: z.enum(["gemini"]).default("gemini"),
   LLM_MODEL: z.string().default("gemini-3.5-flash-lite"),
   PDF_STORAGE_DIR: z.string().default("storage/pdfs"),
+  MAX_VIDEO_PARTICIPANTS: z.coerce.number().int().min(2).max(20).default(6),
+  INVITE_EXPIRY_HOURS: z.coerce.number().min(1).default(24),
+  STUN_SERVERS: z
+    .string()
+    .default("stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"),
+  TURN_URL: z.string().optional(),
+  TURN_USERNAME: z.string().optional(),
+  TURN_CREDENTIAL: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

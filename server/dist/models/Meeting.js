@@ -51,6 +51,10 @@ const meetingSchema = new mongoose_1.Schema({
     shareToken: { type: String, unique: true, sparse: true },
     transcriptPdfUrl: { type: String, default: null },
     summaryPdfUrl: { type: String, default: null },
+    inviteTokenHash: { type: String, unique: true, sparse: true },
+    inviteExpiresAt: { type: Date, default: null },
+    inviteRevoked: { type: Boolean, default: false },
+    hostIdentity: { type: String, default: null },
 }, { timestamps: true });
 meetingSchema.index({ createdAt: -1 });
 exports.Meeting = mongoose_1.default.model("Meeting", meetingSchema);

@@ -6,12 +6,14 @@ import {
   MeetingCard,
   type MeetingListItem,
 } from "@/components/dashboard/MeetingCard";
+import { CreateVideoMeetingModal } from "@/components/meeting/CreateVideoMeetingModal";
 import api from "@/services/api";
 
 export default function MeetingsPage() {
   const [meetings, setMeetings] = useState<MeetingListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
 
   useEffect(() => {
     api
@@ -42,13 +44,24 @@ export default function MeetingsPage() {
             Back to Overview
           </Link>
 
-          <Link
-            to="/meetings/new"
-            className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#5b48d6]"
-          >
-            <Mic className="h-4 w-4" />
-            Start Recording
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setVideoModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#6D5AE6]/30 bg-[#6D5AE6]/5 px-4 py-2 text-sm font-medium text-[#6D5AE6] hover:bg-[#6D5AE6]/10"
+            >
+              <Video className="h-4 w-4" />
+              Create Video Meeting
+            </button>
+
+            <Link
+              to="/meetings/new"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#5b48d6]"
+            >
+              <Mic className="h-4 w-4" />
+              Start Recording
+            </Link>
+          </div>
         </div>
 
         {loading ? (
@@ -80,6 +93,11 @@ export default function MeetingsPage() {
           </div>
         )}
       </div>
+
+      <CreateVideoMeetingModal
+        isOpen={videoModalOpen}
+        onClose={() => setVideoModalOpen(false)}
+      />
     </AppShell>
   );
 }

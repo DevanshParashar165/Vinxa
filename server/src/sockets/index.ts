@@ -8,11 +8,43 @@ import { Meeting } from "../models/Meeting";
 import { MeetingNotes } from "../models/MeetingNotes";
 import { TranscriptSegment } from "../models/TranscriptSegment";
 import { generateMeetingNotesFromTranscript } from "../services/aiNotes.service";
+import { validateInviteToken } from "../services/invite.service";
 import {
   generateSummaryPdf,
   generateTranscriptPdf,
 } from "../services/pdf.service";
 import { GnaniSttSession } from "../services/gnaniStt.service";
+
+interface VideoParticipant {
+  socketId: string;
+  userId: string;
+  displayName: string;
+  isHost: boolean;
+  muted: boolean;
+  cameraOff: boolean;
+}
+
+const videoRooms = new Map<string, Map<string, VideoParticipant>>();
+const activeGnaniSessions = new Map<
+  string,
+  { session: GnaniSttSession; hostUserId: string; hostSocketId: string }
+>();
+
+const webrtcJoinSchema = z.object({
+  inviteToken: z.string().min(1),
+  displayName: z.string().min(1).max(60),
+});
+
+const webrtcSignalSchema = z.object({
+  targetSocketId: z.string().min(1),
+  sdp: z.unknown().optional(),
+  candidate: z.unknown().optional(),
+});
+
+const webrtcMediaStateSchema = z.object({
+  muted: z.boolean(),
+  cameraOff: z.boolean(),
+});
 
 const meetingIdSchema = z.object({
   meetingId: z.string().min(1),
@@ -76,9 +108,26 @@ export function setupSockets(httpServer: HttpServer): Server {
 
   io.on("connection", (socket) => {
     const userId = socket.data.userId as string;
-    let gnaniSession: GnaniSttSession | null = null;
     let sessionStartMs = Date.now();
     let segmentStartMs = 0;
+    let activeVideoMeetingId: string | null = null;
+
+    const leaveVideoRoom = async () => {
+      if (!activeVideoMeetingId) return;
+      const room = videoRooms.get(activeVideoMeetingId);
+      if (room && room.has(socket.id)) {
+        room.delete(socket.id);
+        socket.to(`video:${activeVideoMeetingId}`).emit("meeting:participant-left", {
+          socketId: socket.id,
+        });
+        if (room.size === 0) {
+          videoRooms.delete(activeVideoMeetingId);
+        }
+      }
+      await socket.leave(`video:${activeVideoMeetingId}`);
+      await socket.leave(`meeting:${activeVideoMeetingId}`);
+      activeVideoMeetingId = null;
+    };
 
     console.log(`Socket connected: ${socket.id} (user: ${userId})`);
 
@@ -132,21 +181,25 @@ export function setupSockets(httpServer: HttpServer): Server {
           return;
         }
 
-        if (gnaniSession) {
-          await gnaniSession.close();
-          gnaniSession = null;
+        const activeEntry = activeGnaniSessions.get(meetingId);
+        if (activeEntry) {
+          await activeEntry.session.close();
+          activeGnaniSessions.delete(meetingId);
         }
 
         sessionStartMs = Date.now();
         segmentStartMs = 0;
 
-        gnaniSession = new GnaniSttSession({
+        const gnaniSession = new GnaniSttSession({
           onReady: () => {
-            socket.emit("stt:ready", { meetingId });
+            io.to(`meeting:${meetingId}`).emit("stt:ready", { meetingId });
           },
           onTranscript: async (event) => {
             if (!event.isFinal) {
-              socket.emit("stt:interim", { meetingId, text: event.text });
+              io.to(`meeting:${meetingId}`).emit("stt:interim", {
+                meetingId,
+                text: event.text,
+              });
               return;
             }
 
@@ -175,13 +228,22 @@ export function setupSockets(httpServer: HttpServer): Server {
             }
           },
           onError: (message) => {
-            socket.emit("stt:error", { meetingId, error: message });
+            io.to(`meeting:${meetingId}`).emit("stt:error", {
+              meetingId,
+              error: message,
+            });
           },
           onClose: () => {
-            socket.emit("stt:closed", { meetingId });
+            activeGnaniSessions.delete(meetingId);
+            io.to(`meeting:${meetingId}`).emit("stt:closed", { meetingId });
           },
         });
 
+        activeGnaniSessions.set(meetingId, {
+          session: gnaniSession,
+          hostUserId: userId,
+          hostSocketId: socket.id,
+        });
         gnaniSession.connect();
         ack?.({ ok: true });
       } catch (err) {
@@ -192,9 +254,10 @@ export function setupSockets(httpServer: HttpServer): Server {
 
     socket.on("stt:audio", (rawPayload: unknown) => {
       try {
-        const { audioBase64 } = sttAudioSchema.parse(rawPayload);
-        if (gnaniSession) {
-          gnaniSession.sendAudio(Buffer.from(audioBase64, "base64"));
+        const { meetingId, audioBase64 } = sttAudioSchema.parse(rawPayload);
+        const entry = activeGnaniSessions.get(meetingId);
+        if (entry && entry.hostUserId === userId) {
+          entry.session.sendAudio(Buffer.from(audioBase64, "base64"));
         }
       } catch {
         // Ignore malformed audio frames
@@ -244,9 +307,10 @@ export function setupSockets(httpServer: HttpServer): Server {
           return;
         }
 
-        if (gnaniSession) {
-          await gnaniSession.close();
-          gnaniSession = null;
+        const activeEntry = activeGnaniSessions.get(meetingId);
+        if (activeEntry) {
+          await activeEntry.session.close();
+          activeGnaniSessions.delete(meetingId);
         }
 
         await Meeting.findByIdAndUpdate(meetingId, {
@@ -339,10 +403,149 @@ export function setupSockets(httpServer: HttpServer): Server {
       }
     });
 
+    socket.on("webrtc:join", async (rawPayload: unknown, ack?: (res: Record<string, unknown>) => void) => {
+      try {
+        const { inviteToken, displayName } = webrtcJoinSchema.parse(rawPayload);
+        const meeting = await validateInviteToken(inviteToken);
+        const meetingId = String(meeting._id);
+
+        let room = videoRooms.get(meetingId);
+        if (!room) {
+          room = new Map();
+          videoRooms.set(meetingId, room);
+        }
+
+        // Remove any stale entry for same userId on reconnect
+        for (const [sid, p] of room.entries()) {
+          if (p.userId === userId && sid !== socket.id) {
+            room.delete(sid);
+            socket.to(`video:${meetingId}`).emit("meeting:participant-left", {
+              socketId: sid,
+            });
+          }
+        }
+
+        if (!room.has(socket.id) && room.size >= env.MAX_VIDEO_PARTICIPANTS) {
+          ack?.({
+            ok: false,
+            error: `Meeting participant limit (${env.MAX_VIDEO_PARTICIPANTS}) reached.`,
+          });
+          return;
+        }
+
+        activeVideoMeetingId = meetingId;
+        await socket.join(`video:${meetingId}`);
+        await socket.join(`meeting:${meetingId}`);
+
+        const participant: VideoParticipant = {
+          socketId: socket.id,
+          userId,
+          displayName: displayName.trim(),
+          isHost: Boolean(meeting.hostIdentity && meeting.hostIdentity === userId),
+          muted: false,
+          cameraOff: false,
+        };
+
+        const existingParticipants = Array.from(room.values());
+        room.set(socket.id, participant);
+
+        socket.to(`video:${meetingId}`).emit("meeting:participant-joined", {
+          participant,
+        });
+
+        ack?.({
+          ok: true,
+          meetingId,
+          self: participant,
+          participants: existingParticipants,
+        });
+      } catch (err) {
+        ack?.({
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to join video meeting",
+        });
+      }
+    });
+
+    socket.on("webrtc:offer", (rawPayload: unknown) => {
+      if (!activeVideoMeetingId) return;
+      const room = videoRooms.get(activeVideoMeetingId);
+      if (!room) return;
+      try {
+        const { targetSocketId, sdp } = webrtcSignalSchema.parse(rawPayload);
+        if (!room.has(targetSocketId)) return;
+        io.to(targetSocketId).emit("webrtc:offer", {
+          fromSocketId: socket.id,
+          sdp,
+        });
+      } catch {
+        // Ignore malformed offer
+      }
+    });
+
+    socket.on("webrtc:answer", (rawPayload: unknown) => {
+      if (!activeVideoMeetingId) return;
+      const room = videoRooms.get(activeVideoMeetingId);
+      if (!room) return;
+      try {
+        const { targetSocketId, sdp } = webrtcSignalSchema.parse(rawPayload);
+        if (!room.has(targetSocketId)) return;
+        io.to(targetSocketId).emit("webrtc:answer", {
+          fromSocketId: socket.id,
+          sdp,
+        });
+      } catch {
+        // Ignore malformed answer
+      }
+    });
+
+    socket.on("webrtc:ice-candidate", (rawPayload: unknown) => {
+      if (!activeVideoMeetingId) return;
+      const room = videoRooms.get(activeVideoMeetingId);
+      if (!room) return;
+      try {
+        const { targetSocketId, candidate } = webrtcSignalSchema.parse(rawPayload);
+        if (!room.has(targetSocketId)) return;
+        io.to(targetSocketId).emit("webrtc:ice-candidate", {
+          fromSocketId: socket.id,
+          candidate,
+        });
+      } catch {
+        // Ignore malformed ICE candidate
+      }
+    });
+
+    socket.on("webrtc:media-state", (rawPayload: unknown) => {
+      if (!activeVideoMeetingId) return;
+      const room = videoRooms.get(activeVideoMeetingId);
+      const participant = room?.get(socket.id);
+      if (!participant) return;
+      try {
+        const { muted, cameraOff } = webrtcMediaStateSchema.parse(rawPayload);
+        participant.muted = muted;
+        participant.cameraOff = cameraOff;
+        socket.to(`video:${activeVideoMeetingId}`).emit("webrtc:media-state", {
+          socketId: socket.id,
+          muted,
+          cameraOff,
+        });
+      } catch {
+        // Ignore malformed media state
+      }
+    });
+
+    socket.on("meeting:leave", async () => {
+      await leaveVideoRoom();
+    });
+
     socket.on("disconnect", async (reason) => {
-      if (gnaniSession) {
-        await gnaniSession.close();
-        gnaniSession = null;
+      await leaveVideoRoom();
+      for (const [mId, entry] of activeGnaniSessions.entries()) {
+        if (entry.hostSocketId === socket.id) {
+          await entry.session.close();
+          activeGnaniSessions.delete(mId);
+          io.to(`meeting:${mId}`).emit("stt:closed", { meetingId: mId });
+        }
       }
       console.log(`Socket disconnected: ${socket.id} (${reason})`);
     });

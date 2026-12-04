@@ -4,6 +4,7 @@ import MeetingsPage from "@/pages/MeetingsPage";
 import LiveMeetingsPage from "@/pages/LiveMeetingsPage";
 import LiveMeetingViewPage from "@/pages/LiveMeetingViewPage";
 import NewMeetingPage from "@/pages/NewMeetingPage";
+import VideoMeetingPage from "@/pages/VideoMeetingPage";
 import MeetingDetailPage from "@/pages/MeetingDetailPage";
 import NotesPage from "@/pages/NotesPage";
 import SharedNotesPage from "@/pages/SharedNotesPage";
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/meetings/live" element={<LiveMeetingsPage />} />
         <Route path="/meetings/live/:meetingId" element={<LiveMeetingViewPage />} />
         <Route path="/meetings/new" element={<NewMeetingPage />} />
+        <Route path="/meet/:inviteToken" element={<VideoMeetingPage />} />
         <Route path="/meetings/:meetingId" element={<MeetingDetailPage />} />
         <Route path="/notes" element={<NotesPage />} />
         <Route path="/notes/:token" element={<SharedNotesPage />} />

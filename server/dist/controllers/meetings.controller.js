@@ -49,11 +49,17 @@ exports.getLiveMeetings = getLiveMeetings;
 exports.getMeetingTranscript = getMeetingTranscript;
 exports.downloadTranscriptPdf = downloadTranscriptPdf;
 exports.downloadSummaryPdf = downloadSummaryPdf;
+exports.createMeetingInvite = createMeetingInvite;
+exports.revokeMeetingInvite = revokeMeetingInvite;
+exports.validateMeetingInvite = validateMeetingInvite;
+exports.getIceConfig = getIceConfig;
 const fs_1 = __importDefault(require("fs"));
 const Meeting_1 = require("../models/Meeting");
 const MeetingNotes_1 = require("../models/MeetingNotes");
 const TranscriptSegment_1 = require("../models/TranscriptSegment");
 const pdf_service_1 = require("../services/pdf.service");
+const env_1 = require("../config/env");
+const inviteService = __importStar(require("../services/invite.service"));
 const meetingService = __importStar(require("../services/meeting.service"));
 const meeting_validator_1 = require("../validators/meeting.validator");
 async function getMeetings(_req, res, next) {
@@ -253,4 +259,62 @@ async function downloadSummaryPdf(req, res, next) {
     catch (err) {
         next(err);
     }
+}
+async function createMeetingInvite(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const hostIdentity = req.headers["x-vinxa-user"];
+        const invite = await inviteService.createOrRotateInvite(meetingId, hostIdentity);
+        res.json(invite);
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function revokeMeetingInvite(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const hostIdentity = req.headers["x-vinxa-user"];
+        const result = await inviteService.revokeInvite(meetingId, hostIdentity);
+        res.json(result);
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function validateMeetingInvite(req, res, next) {
+    try {
+        const inviteToken = String(req.params.inviteToken);
+        const meeting = await inviteService.validateInviteToken(inviteToken);
+        res.json({
+            meeting: {
+                _id: meeting._id,
+                title: meeting.title,
+                status: meeting.status,
+                startedAt: meeting.startedAt,
+                hostIdentity: meeting.hostIdentity ?? null,
+            },
+            maxParticipants: env_1.env.MAX_VIDEO_PARTICIPANTS,
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function getIceConfig(_req, res) {
+    const stunUrls = env_1.env.STUN_SERVERS.split(",")
+        .map((u) => u.trim())
+        .filter(Boolean);
+    const iceServers = [{ urls: stunUrls }];
+    if (env_1.env.TURN_URL) {
+        iceServers.push({
+            urls: env_1.env.TURN_URL,
+            ...(env_1.env.TURN_USERNAME ? { username: env_1.env.TURN_USERNAME } : {}),
+            ...(env_1.env.TURN_CREDENTIAL ? { credential: env_1.env.TURN_CREDENTIAL } : {}),
+        });
+    }
+    res.json({
+        iceServers,
+        turnConfigured: Boolean(env_1.env.TURN_URL),
+    });
 }

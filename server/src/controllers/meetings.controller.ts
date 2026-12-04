@@ -10,6 +10,8 @@ import {
   getSummaryPdfPath,
   getTranscriptPdfPath,
 } from "../services/pdf.service";
+import { env } from "../config/env";
+import * as inviteService from "../services/invite.service";
 import * as meetingService from "../services/meeting.service";
 import {
   createMeetingSchema,
@@ -279,4 +281,88 @@ export async function downloadSummaryPdf(
   } catch (err) {
     next(err);
   }
+}
+
+export async function createMeetingInvite(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const meetingId = String(req.params.meetingId);
+    const hostIdentity = req.headers["x-vinxa-user"] as string | undefined;
+    const invite = await inviteService.createOrRotateInvite(
+      meetingId,
+      hostIdentity
+    );
+    res.json(invite);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function revokeMeetingInvite(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const meetingId = String(req.params.meetingId);
+    const hostIdentity = req.headers["x-vinxa-user"] as string | undefined;
+    const result = await inviteService.revokeInvite(meetingId, hostIdentity);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function validateMeetingInvite(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const inviteToken = String(req.params.inviteToken);
+    const meeting = await inviteService.validateInviteToken(inviteToken);
+    res.json({
+      meeting: {
+        _id: meeting._id,
+        title: meeting.title,
+        status: meeting.status,
+        startedAt: meeting.startedAt,
+        hostIdentity: meeting.hostIdentity ?? null,
+      },
+      maxParticipants: env.MAX_VIDEO_PARTICIPANTS,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getIceConfig(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  const stunUrls = env.STUN_SERVERS.split(",")
+    .map((u) => u.trim())
+    .filter(Boolean);
+
+  const iceServers: Array<{
+    urls: string | string[];
+    username?: string;
+    credential?: string;
+  }> = [{ urls: stunUrls }];
+
+  if (env.TURN_URL) {
+    iceServers.push({
+      urls: env.TURN_URL,
+      ...(env.TURN_USERNAME ? { username: env.TURN_USERNAME } : {}),
+      ...(env.TURN_CREDENTIAL ? { credential: env.TURN_CREDENTIAL } : {}),
+    });
+  }
+
+  res.json({
+    iceServers,
+    turnConfigured: Boolean(env.TURN_URL),
+  });
 }

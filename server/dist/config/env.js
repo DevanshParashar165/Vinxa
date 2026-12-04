@@ -21,5 +21,13 @@ const envSchema = zod_1.z.object({
     LLM_PROVIDER: zod_1.z.enum(["gemini"]).default("gemini"),
     LLM_MODEL: zod_1.z.string().default("gemini-3.5-flash-lite"),
     PDF_STORAGE_DIR: zod_1.z.string().default("storage/pdfs"),
+    MAX_VIDEO_PARTICIPANTS: zod_1.z.coerce.number().int().min(2).max(20).default(6),
+    INVITE_EXPIRY_HOURS: zod_1.z.coerce.number().min(1).default(24),
+    STUN_SERVERS: zod_1.z
+        .string()
+        .default("stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"),
+    TURN_URL: zod_1.z.string().optional(),
+    TURN_USERNAME: zod_1.z.string().optional(),
+    TURN_CREDENTIAL: zod_1.z.string().optional(),
 });
 exports.env = envSchema.parse(process.env);

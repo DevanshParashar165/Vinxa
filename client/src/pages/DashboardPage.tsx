@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   ArrowRight,
+  Link2,
   Mic,
   RefreshCw,
   Video,
@@ -13,14 +14,28 @@ import {
   MeetingCard,
   type MeetingListItem,
 } from "@/components/dashboard/MeetingCard";
+import { CreateVideoMeetingModal } from "@/components/meeting/CreateVideoMeetingModal";
 import api from "@/services/api";
 import type { DashboardStat } from "@/types/meeting";
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const [meetings, setMeetings] = useState<MeetingListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [inviteInput, setInviteInput] = useState("");
+
+  const handleJoinByInvite = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = inviteInput.trim();
+    if (!raw) return;
+    const token = raw.includes("/meet/") ? raw.split("/meet/").pop() ?? raw : raw;
+    if (token) {
+      navigate(`/meet/${token}`);
+    }
+  };
 
   const fetchMeetings = useCallback(async () => {
     setLoading(true);
@@ -104,6 +119,49 @@ export default function DashboardPage() {
       onSearchChange={setSearchQuery}
     >
       <div className="space-y-8">
+        {/* Video Meeting Quick Actions */}
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-5 shadow-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setVideoModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#5b48d6]"
+            >
+              <Video className="h-4 w-4" />
+              Create Video Meeting
+            </button>
+
+            <Link
+              to="/meetings/live"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E8EAF2] bg-[#F8FAFC] px-4 py-2.5 text-sm font-medium text-[#172033] hover:bg-[#E8EAF2]/60"
+            >
+              Live Meetings
+            </Link>
+          </div>
+
+          <form
+            onSubmit={handleJoinByInvite}
+            className="flex w-full items-center gap-2 sm:w-auto"
+          >
+            <div className="relative flex-1 sm:w-64">
+              <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <input
+                type="text"
+                value={inviteInput}
+                onChange={(e) => setInviteInput(e.target.value)}
+                placeholder="Paste invite link or token..."
+                className="w-full rounded-lg border border-[#E8EAF2] bg-[#F8FAFC] py-2 pl-9 pr-3 text-sm text-[#172033] placeholder-[#64748B] outline-none focus:border-[#6D5AE6] focus:bg-[#FFFFFF]"
+              />
+            </div>
+            <button
+              type="submit"
+              className="rounded-lg border border-[#6D5AE6]/30 bg-[#6D5AE6]/5 px-3.5 py-2 text-sm font-medium text-[#6D5AE6] hover:bg-[#6D5AE6]/10"
+            >
+              Join
+            </button>
+          </form>
+        </section>
+
         {/* Stats */}
         {loading ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -202,6 +260,11 @@ export default function DashboardPage() {
           )}
         </section>
       </div>
+
+      <CreateVideoMeetingModal
+        isOpen={videoModalOpen}
+        onClose={() => setVideoModalOpen(false)}
+      />
     </AppShell>
   );
 }
