@@ -41,7 +41,7 @@ const meetingSchema = new mongoose_1.Schema({
     participants: [{ type: mongoose_1.Schema.Types.ObjectId, ref: "User" }],
     status: {
         type: String,
-        enum: ["scheduled", "recording", "processing", "completed"],
+        enum: ["scheduled", "recording", "processing", "completed", "failed"],
         default: "scheduled",
         index: true,
     },
@@ -49,6 +49,8 @@ const meetingSchema = new mongoose_1.Schema({
     endedAt: { type: Date, default: null },
     duration: { type: Number, default: 0, min: 0 },
     shareToken: { type: String, unique: true, sparse: true },
+    transcriptPdfUrl: { type: String, default: null },
+    summaryPdfUrl: { type: String, default: null },
 }, { timestamps: true });
 meetingSchema.index({ createdAt: -1 });
 exports.Meeting = mongoose_1.default.model("Meeting", meetingSchema);

@@ -68,6 +68,23 @@ function setupSockets(httpServer) {
         let sessionStartMs = Date.now();
         let segmentStartMs = 0;
         console.log(`Socket connected: ${socket.id} (user: ${userId})`);
+        socket.on("meeting:join", async (rawPayload, ack) => {
+            try {
+                const { meetingId } = meetingIdSchema.parse(rawPayload);
+                if (!mongoose_1.default.Types.ObjectId.isValid(meetingId)) {
+                    ack?.({ ok: false, error: "Invalid meetingId" });
+                    return;
+                }
+                await socket.join(`meeting:${meetingId}`);
+                ack?.({ ok: true });
+            }
+            catch (err) {
+                ack?.({
+                    ok: false,
+                    error: err instanceof Error ? err.message : "Failed to join meeting",
+                });
+            }
+        });
         socket.on("meeting:start", async (rawPayload, ack) => {
             try {
                 const { meetingId } = meetingIdSchema.parse(rawPayload);
@@ -222,7 +239,8 @@ function setupSockets(httpServer) {
                             throw new Error("No finalized transcript segments found");
                         }
                         const notes = await (0, aiNotes_service_1.generateMeetingNotesFromTranscript)(transcriptText);
-                        const pdfUrl = await (0, pdf_service_1.generateMeetingPdf)(meetingId, meeting?.title ?? `Meeting ${meetingId}`, notes);
+                        const summaryPdfUrl = `/api/meetings/${meetingId}/summary/pdf`;
+                        const transcriptPdfUrl = `/api/meetings/${meetingId}/transcript/pdf`;
                         await MeetingNotes_1.MeetingNotes.findOneAndUpdate({ meetingId }, {
                             meetingId,
                             summary: notes.summary,
@@ -232,12 +250,24 @@ function setupSockets(httpServer) {
                                 ...item,
                                 completed: false,
                             })),
-                            pdfUrl,
+                            pdfUrl: summaryPdfUrl,
+                            summaryPdfUrl,
                         }, { upsert: true, new: true });
-                        await Meeting_1.Meeting.findByIdAndUpdate(meetingId, { status: "completed" });
+                        await (0, pdf_service_1.generateTranscriptPdf)(meetingId);
+                        await (0, pdf_service_1.generateSummaryPdf)(meetingId);
+                        const durationSec = meeting?.startedAt
+                            ? Math.max(0, Math.floor((Date.now() - new Date(meeting.startedAt).getTime()) / 1000))
+                            : 0;
+                        await Meeting_1.Meeting.findByIdAndUpdate(meetingId, {
+                            status: "completed",
+                            duration: durationSec,
+                            transcriptPdfUrl,
+                            summaryPdfUrl,
+                        });
                         io.to(`meeting:${meetingId}`).emit("meeting:completed", {
                             meetingId,
-                            pdfUrl,
+                            transcriptPdfUrl,
+                            summaryPdfUrl,
                         });
                     }
                     catch (procErr) {
@@ -245,6 +275,7 @@ function setupSockets(httpServer) {
                             ? procErr.message
                             : "Failed to process meeting notes";
                         console.error("Meeting processing error:", msg);
+                        await Meeting_1.Meeting.findByIdAndUpdate(meetingId, { status: "failed" });
                         io.to(`meeting:${meetingId}`).emit("meeting:error", {
                             meetingId,
                             error: msg,

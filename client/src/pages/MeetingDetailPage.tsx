@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import type { FinalTranscriptSegment } from "@/hooks/useGeminiLiveStt";
 import api from "@/services/api";
 
 interface ActionItem {
@@ -25,6 +26,7 @@ interface MeetingNotesData {
   decisions: string[];
   actionItems: ActionItem[];
   pdfUrl?: string | null;
+  summaryPdfUrl?: string | null;
 }
 
 const PRIORITY_STYLES: Record<ActionItem["priority"], string> = {
@@ -37,6 +39,7 @@ const PRIORITY_STYLES: Record<ActionItem["priority"], string> = {
 export default function MeetingDetailPage() {
   const { meetingId } = useParams<{ meetingId: string }>();
   const [notes, setNotes] = useState<MeetingNotesData | null>(null);
+  const [segments, setSegments] = useState<FinalTranscriptSegment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,23 +47,26 @@ export default function MeetingDetailPage() {
     if (!meetingId) return;
     let active = true;
 
-    api
-      .get<{ notes: MeetingNotesData }>(`/meetings/${meetingId}/notes`)
-      .then((res) => {
-        if (active) {
-          setNotes(res.data.notes);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setError(
-            err?.response?.data?.error ??
-              "Notes not generated yet for this meeting."
-          );
-          setLoading(false);
-        }
-      });
+    Promise.allSettled([
+      api.get<{ notes: MeetingNotesData }>(`/meetings/${meetingId}/notes`),
+      api.get<{ segments: FinalTranscriptSegment[] }>(
+        `/meetings/${meetingId}/transcript`
+      ),
+    ]).then(([notesRes, transcriptRes]) => {
+      if (!active) return;
+
+      if (notesRes.status === "fulfilled") {
+        setNotes(notesRes.value.data.notes);
+      } else {
+        setError("Notes not generated yet for this meeting.");
+      }
+
+      if (transcriptRes.status === "fulfilled") {
+        setSegments(transcriptRes.value.data.segments ?? []);
+      }
+
+      setLoading(false);
+    });
 
     return () => {
       active = false;
@@ -70,7 +76,7 @@ export default function MeetingDetailPage() {
   return (
     <AppShell
       title={`Meeting: ${meetingId ?? ""}`}
-      subtitle="AI-generated summary, key points, decisions, action items, and PDF."
+      subtitle="Full transcript, AI summary, key points, decisions, action items, and PDFs."
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -82,16 +88,30 @@ export default function MeetingDetailPage() {
             Back to Meetings
           </Link>
 
-          {notes?.pdfUrl && (
-            <a
-              href={notes.pdfUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#5b48d6]"
-            >
-              <Download className="h-4 w-4" />
-              Download PDF
-            </a>
+          {meetingId && (
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={`/api/meetings/${meetingId}/transcript/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#6D5AE6]/30 bg-[#FFFFFF] px-4 py-2 text-sm font-medium text-[#6D5AE6] shadow-xs hover:bg-[#6D5AE6]/5"
+              >
+                <Download className="h-4 w-4" />
+                Download Full Transcript
+              </a>
+
+              {notes && (
+                <a
+                  href={`/api/meetings/${meetingId}/summary/pdf`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#5b48d6]"
+                >
+                  <Download className="h-4 w-4" />
+                  Download AI Summary
+                </a>
+              )}
+            </div>
           )}
         </div>
 
@@ -101,7 +121,7 @@ export default function MeetingDetailPage() {
           </div>
         )}
 
-        {!loading && error && (
+        {!loading && error && !notes && (
           <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-8 shadow-xs">
             <div className="flex items-center gap-3">
               <FileText className="h-5 w-5 text-[#6D5AE6]" />
@@ -116,7 +136,7 @@ export default function MeetingDetailPage() {
               <div className="flex items-center gap-2 text-[#6D5AE6]">
                 <Sparkles className="h-4 w-4" />
                 <h2 className="text-xs font-semibold uppercase tracking-wider">
-                  Summary
+                  Executive Summary
                 </h2>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-[#172033]">
@@ -189,6 +209,34 @@ export default function MeetingDetailPage() {
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        )}
+
+        {!loading && (
+          <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-6 shadow-xs">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+              Full Transcript ({segments.length} segments)
+            </h3>
+            <div className="mt-4 space-y-3">
+              {segments.length === 0 ? (
+                <p className="text-sm text-[#64748B]">
+                  No finalized transcript segments recorded.
+                </p>
+              ) : (
+                segments.map((seg) => (
+                  <div
+                    key={seg.segmentId}
+                    className="rounded-lg border border-[#E8EAF2] bg-[#F8FAFC] p-3.5 text-sm text-[#172033]"
+                  >
+                    <p>{seg.text}</p>
+                    <p className="mt-1 text-[11px] text-[#64748B]">
+                      {(seg.startTimeMs / 1000).toFixed(1)}s –{" "}
+                      {(seg.endTimeMs / 1000).toFixed(1)}s
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}

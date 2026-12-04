@@ -58,5 +58,6 @@ const meetingNotesSchema = new mongoose_1.Schema({
     decisions: [{ type: String }],
     actionItems: [actionItemSchema],
     pdfUrl: { type: String, default: null },
+    summaryPdfUrl: { type: String, default: null },
 }, { timestamps: true });
 exports.MeetingNotes = mongoose_1.default.model("MeetingNotes", meetingNotesSchema);
