@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import type { Server as HttpServer } from "http";
 import { Server, type Socket } from "socket.io";
 import mongoose from "mongoose";
@@ -7,14 +8,19 @@ import { Meeting } from "../models/Meeting";
 import { MeetingNotes } from "../models/MeetingNotes";
 import { TranscriptSegment } from "../models/TranscriptSegment";
 import { generateMeetingNotesFromTranscript } from "../services/aiNotes.service";
-import { generateMeetingPdf } from "../services/pdf.service";
+import {
+  generateSummaryPdf,
+  generateTranscriptPdf,
+} from "../services/pdf.service";
+import { GnaniSttSession } from "../services/gnaniStt.service";
 
-const meetingStartSchema = z.object({
+const meetingIdSchema = z.object({
   meetingId: z.string().min(1),
 });
 
-const meetingStopSchema = z.object({
+const sttAudioSchema = z.object({
   meetingId: z.string().min(1),
+  audioBase64: z.string().min(1),
 });
 
 const transcriptFinalSchema = z.object({
@@ -55,7 +61,6 @@ export function setupSockets(httpServer: HttpServer): Server {
     },
   });
 
-  // Authenticate socket connections
   io.use((socket: Socket, next) => {
     const token = socket.handshake.auth?.token as string | undefined;
     const userId = socket.handshake.auth?.userId as string | undefined;
@@ -71,11 +76,32 @@ export function setupSockets(httpServer: HttpServer): Server {
 
   io.on("connection", (socket) => {
     const userId = socket.data.userId as string;
+    let gnaniSession: GnaniSttSession | null = null;
+    let sessionStartMs = Date.now();
+    let segmentStartMs = 0;
+
     console.log(`Socket connected: ${socket.id} (user: ${userId})`);
+
+    socket.on("meeting:join", async (rawPayload: unknown, ack?: AckCallback) => {
+      try {
+        const { meetingId } = meetingIdSchema.parse(rawPayload);
+        if (!mongoose.Types.ObjectId.isValid(meetingId)) {
+          ack?.({ ok: false, error: "Invalid meetingId" });
+          return;
+        }
+        await socket.join(`meeting:${meetingId}`);
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to join meeting",
+        });
+      }
+    });
 
     socket.on("meeting:start", async (rawPayload: unknown, ack?: AckCallback) => {
       try {
-        const { meetingId } = meetingStartSchema.parse(rawPayload);
+        const { meetingId } = meetingIdSchema.parse(rawPayload);
         const ownership = await verifyMeetingOwnership(meetingId, userId);
         if (!ownership.ok) {
           ack?.({ ok: false, error: ownership.error });
@@ -94,6 +120,84 @@ export function setupSockets(httpServer: HttpServer): Server {
         const message = err instanceof Error ? err.message : "Failed to start meeting";
         ack?.({ ok: false, error: message });
         socket.emit("meeting:error", { error: message });
+      }
+    });
+
+    socket.on("stt:start", async (rawPayload: unknown, ack?: AckCallback) => {
+      try {
+        const { meetingId } = meetingIdSchema.parse(rawPayload);
+        const ownership = await verifyMeetingOwnership(meetingId, userId);
+        if (!ownership.ok) {
+          ack?.({ ok: false, error: ownership.error });
+          return;
+        }
+
+        if (gnaniSession) {
+          await gnaniSession.close();
+          gnaniSession = null;
+        }
+
+        sessionStartMs = Date.now();
+        segmentStartMs = 0;
+
+        gnaniSession = new GnaniSttSession({
+          onReady: () => {
+            socket.emit("stt:ready", { meetingId });
+          },
+          onTranscript: async (event) => {
+            if (!event.isFinal) {
+              socket.emit("stt:interim", { meetingId, text: event.text });
+              return;
+            }
+
+            const nowOffset = Date.now() - sessionStartMs;
+            const segmentId = crypto.randomUUID();
+            const segmentPayload = {
+              meetingId,
+              segmentId,
+              text: event.text,
+              speakerId: event.speakerId ?? null,
+              startTimeMs: segmentStartMs,
+              endTimeMs: nowOffset,
+              status: "final" as const,
+            };
+            segmentStartMs = nowOffset;
+
+            try {
+              await TranscriptSegment.findOneAndUpdate(
+                { meetingId, segmentId },
+                { $setOnInsert: segmentPayload },
+                { upsert: true, new: true }
+              );
+              io.to(`meeting:${meetingId}`).emit("transcript:final", segmentPayload);
+            } catch (dbErr) {
+              console.error("Failed to persist GNANI segment:", dbErr);
+            }
+          },
+          onError: (message) => {
+            socket.emit("stt:error", { meetingId, error: message });
+          },
+          onClose: () => {
+            socket.emit("stt:closed", { meetingId });
+          },
+        });
+
+        gnaniSession.connect();
+        ack?.({ ok: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to start GNANI STT";
+        ack?.({ ok: false, error: message });
+      }
+    });
+
+    socket.on("stt:audio", (rawPayload: unknown) => {
+      try {
+        const { audioBase64 } = sttAudioSchema.parse(rawPayload);
+        if (gnaniSession) {
+          gnaniSession.sendAudio(Buffer.from(audioBase64, "base64"));
+        }
+      } catch {
+        // Ignore malformed audio frames
       }
     });
 
@@ -126,19 +230,23 @@ export function setupSockets(httpServer: HttpServer): Server {
         ack?.({ ok: true, segmentId: payload.segmentId });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to persist segment";
-        console.error("transcript:final error:", message);
         ack?.({ ok: false, error: message });
       }
     });
 
     socket.on("meeting:stop", async (rawPayload: unknown, ack?: AckCallback) => {
       try {
-        const { meetingId } = meetingStopSchema.parse(rawPayload);
+        const { meetingId } = meetingIdSchema.parse(rawPayload);
         const ownership = await verifyMeetingOwnership(meetingId, userId);
         if (!ownership.ok) {
           ack?.({ ok: false, error: ownership.error });
           socket.emit("meeting:error", { meetingId, error: ownership.error });
           return;
+        }
+
+        if (gnaniSession) {
+          await gnaniSession.close();
+          gnaniSession = null;
         }
 
         await Meeting.findByIdAndUpdate(meetingId, {
@@ -149,7 +257,6 @@ export function setupSockets(httpServer: HttpServer): Server {
         io.to(`meeting:${meetingId}`).emit("meeting:processing", { meetingId });
         ack?.({ ok: true });
 
-        // Run AI notes + PDF generation asynchronously
         void (async () => {
           try {
             const meeting = await Meeting.findById(meetingId).lean();
@@ -170,11 +277,8 @@ export function setupSockets(httpServer: HttpServer): Server {
             }
 
             const notes = await generateMeetingNotesFromTranscript(transcriptText);
-            const pdfUrl = await generateMeetingPdf(
-              meetingId,
-              meeting?.title ?? `Meeting ${meetingId}`,
-              notes
-            );
+            const summaryPdfUrl = `/api/meetings/${meetingId}/summary/pdf`;
+            const transcriptPdfUrl = `/api/meetings/${meetingId}/transcript/pdf`;
 
             await MeetingNotes.findOneAndUpdate(
               { meetingId },
@@ -187,15 +291,33 @@ export function setupSockets(httpServer: HttpServer): Server {
                   ...item,
                   completed: false,
                 })),
-                pdfUrl,
+                pdfUrl: summaryPdfUrl,
+                summaryPdfUrl,
               },
               { upsert: true, new: true }
             );
 
-            await Meeting.findByIdAndUpdate(meetingId, { status: "completed" });
+            await generateTranscriptPdf(meetingId);
+            await generateSummaryPdf(meetingId);
+
+            const durationSec =
+              meeting?.startedAt
+                ? Math.max(
+                    0,
+                    Math.floor((Date.now() - new Date(meeting.startedAt).getTime()) / 1000)
+                  )
+                : 0;
+
+            await Meeting.findByIdAndUpdate(meetingId, {
+              status: "completed",
+              duration: durationSec,
+              transcriptPdfUrl,
+              summaryPdfUrl,
+            });
             io.to(`meeting:${meetingId}`).emit("meeting:completed", {
               meetingId,
-              pdfUrl,
+              transcriptPdfUrl,
+              summaryPdfUrl,
             });
           } catch (procErr) {
             const msg =
@@ -203,6 +325,7 @@ export function setupSockets(httpServer: HttpServer): Server {
                 ? procErr.message
                 : "Failed to process meeting notes";
             console.error("Meeting processing error:", msg);
+            await Meeting.findByIdAndUpdate(meetingId, { status: "failed" });
             io.to(`meeting:${meetingId}`).emit("meeting:error", {
               meetingId,
               error: msg,
@@ -216,7 +339,11 @@ export function setupSockets(httpServer: HttpServer): Server {
       }
     });
 
-    socket.on("disconnect", (reason) => {
+    socket.on("disconnect", async (reason) => {
+      if (gnaniSession) {
+        await gnaniSession.close();
+        gnaniSession = null;
+      }
       console.log(`Socket disconnected: ${socket.id} (${reason})`);
     });
   });

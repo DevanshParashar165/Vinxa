@@ -22,7 +22,7 @@ export function AppShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#080d1a] text-slate-100">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#172033]">
       <Suspense fallback={null}>
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       </Suspense>

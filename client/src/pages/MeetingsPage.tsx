@@ -1,41 +1,84 @@
-import React from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Video } from "lucide-react";
+import { ArrowLeft, Mic, Video } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import {
+  MeetingCard,
+  type MeetingListItem,
+} from "@/components/dashboard/MeetingCard";
+import api from "@/services/api";
 
 export default function MeetingsPage() {
+  const [meetings, setMeetings] = useState<MeetingListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    api
+      .get<{ meetings: MeetingListItem[] }>("/meetings")
+      .then((res) => setMeetings(res.data.meetings ?? []))
+      .catch(() => setMeetings([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = meetings.filter((m) =>
+    m.title.toLowerCase().includes(searchQuery.trim().toLowerCase())
+  );
+
   return (
     <AppShell
       title="All Meetings"
       subtitle="Browse and manage your recorded meetings and transcripts."
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
     >
-      <div className="mx-auto max-w-5xl">
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-800 bg-slate-900 text-sky-400">
-            <Video className="h-5 w-5" />
-          </div>
-          <h2 className="mt-4 text-base font-semibold text-white">
-            Meeting History
-          </h2>
-          <p className="mt-1.5 max-w-md text-sm text-slate-400">
-            Your full searchable archive of recorded meetings will appear here.
-          </p>
-          <div className="mt-6 flex items-center gap-3">
-            <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to Overview
-            </Link>
-            <Link
-              to="/meetings/new"
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white hover:bg-sky-400"
-            >
-              Start Recording
-            </Link>
-          </div>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#E8EAF2] bg-[#FFFFFF] px-4 py-2 text-sm font-medium text-[#172033] hover:bg-[#F8FAFC]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Overview
+          </Link>
+
+          <Link
+            to="/meetings/new"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#5b48d6]"
+          >
+            <Mic className="h-4 w-4" />
+            Start Recording
+          </Link>
         </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-36 animate-pulse rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-5"
+              />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#E8EAF2] bg-[#FFFFFF] p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#6D5AE6]/10 text-[#6D5AE6]">
+              <Video className="h-6 w-6" />
+            </div>
+            <h3 className="mt-4 text-base font-semibold text-[#172033]">
+              No meetings found
+            </h3>
+            <p className="mt-1 text-sm text-[#64748B]">
+              Start a new recording to see your meetings here.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {filtered.map((m) => (
+              <MeetingCard key={m._id} meeting={m} />
+            ))}
+          </div>
+        )}
       </div>
     </AppShell>
   );

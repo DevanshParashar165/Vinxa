@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setupSockets = setupSockets;
+const crypto_1 = __importDefault(require("crypto"));
 const socket_io_1 = require("socket.io");
 const mongoose_1 = __importDefault(require("mongoose"));
 const zod_1 = require("zod");
@@ -13,11 +14,13 @@ const MeetingNotes_1 = require("../models/MeetingNotes");
 const TranscriptSegment_1 = require("../models/TranscriptSegment");
 const aiNotes_service_1 = require("../services/aiNotes.service");
 const pdf_service_1 = require("../services/pdf.service");
-const meetingStartSchema = zod_1.z.object({
+const gnaniStt_service_1 = require("../services/gnaniStt.service");
+const meetingIdSchema = zod_1.z.object({
     meetingId: zod_1.z.string().min(1),
 });
-const meetingStopSchema = zod_1.z.object({
+const sttAudioSchema = zod_1.z.object({
     meetingId: zod_1.z.string().min(1),
+    audioBase64: zod_1.z.string().min(1),
 });
 const transcriptFinalSchema = zod_1.z.object({
     meetingId: zod_1.z.string().min(1),
@@ -49,7 +52,6 @@ function setupSockets(httpServer) {
             credentials: true,
         },
     });
-    // Authenticate socket connections
     io.use((socket, next) => {
         const token = socket.handshake.auth?.token;
         const userId = socket.handshake.auth?.userId;
@@ -62,10 +64,13 @@ function setupSockets(httpServer) {
     });
     io.on("connection", (socket) => {
         const userId = socket.data.userId;
+        let gnaniSession = null;
+        let sessionStartMs = Date.now();
+        let segmentStartMs = 0;
         console.log(`Socket connected: ${socket.id} (user: ${userId})`);
         socket.on("meeting:start", async (rawPayload, ack) => {
             try {
-                const { meetingId } = meetingStartSchema.parse(rawPayload);
+                const { meetingId } = meetingIdSchema.parse(rawPayload);
                 const ownership = await verifyMeetingOwnership(meetingId, userId);
                 if (!ownership.ok) {
                     ack?.({ ok: false, error: ownership.error });
@@ -83,6 +88,75 @@ function setupSockets(httpServer) {
                 const message = err instanceof Error ? err.message : "Failed to start meeting";
                 ack?.({ ok: false, error: message });
                 socket.emit("meeting:error", { error: message });
+            }
+        });
+        socket.on("stt:start", async (rawPayload, ack) => {
+            try {
+                const { meetingId } = meetingIdSchema.parse(rawPayload);
+                const ownership = await verifyMeetingOwnership(meetingId, userId);
+                if (!ownership.ok) {
+                    ack?.({ ok: false, error: ownership.error });
+                    return;
+                }
+                if (gnaniSession) {
+                    await gnaniSession.close();
+                    gnaniSession = null;
+                }
+                sessionStartMs = Date.now();
+                segmentStartMs = 0;
+                gnaniSession = new gnaniStt_service_1.GnaniSttSession({
+                    onReady: () => {
+                        socket.emit("stt:ready", { meetingId });
+                    },
+                    onTranscript: async (event) => {
+                        if (!event.isFinal) {
+                            socket.emit("stt:interim", { meetingId, text: event.text });
+                            return;
+                        }
+                        const nowOffset = Date.now() - sessionStartMs;
+                        const segmentId = crypto_1.default.randomUUID();
+                        const segmentPayload = {
+                            meetingId,
+                            segmentId,
+                            text: event.text,
+                            speakerId: event.speakerId ?? null,
+                            startTimeMs: segmentStartMs,
+                            endTimeMs: nowOffset,
+                            status: "final",
+                        };
+                        segmentStartMs = nowOffset;
+                        try {
+                            await TranscriptSegment_1.TranscriptSegment.findOneAndUpdate({ meetingId, segmentId }, { $setOnInsert: segmentPayload }, { upsert: true, new: true });
+                            io.to(`meeting:${meetingId}`).emit("transcript:final", segmentPayload);
+                        }
+                        catch (dbErr) {
+                            console.error("Failed to persist GNANI segment:", dbErr);
+                        }
+                    },
+                    onError: (message) => {
+                        socket.emit("stt:error", { meetingId, error: message });
+                    },
+                    onClose: () => {
+                        socket.emit("stt:closed", { meetingId });
+                    },
+                });
+                gnaniSession.connect();
+                ack?.({ ok: true });
+            }
+            catch (err) {
+                const message = err instanceof Error ? err.message : "Failed to start GNANI STT";
+                ack?.({ ok: false, error: message });
+            }
+        });
+        socket.on("stt:audio", (rawPayload) => {
+            try {
+                const { audioBase64 } = sttAudioSchema.parse(rawPayload);
+                if (gnaniSession) {
+                    gnaniSession.sendAudio(Buffer.from(audioBase64, "base64"));
+                }
+            }
+            catch {
+                // Ignore malformed audio frames
             }
         });
         socket.on("transcript:final", async (rawPayload, ack) => {
@@ -109,18 +183,21 @@ function setupSockets(httpServer) {
             }
             catch (err) {
                 const message = err instanceof Error ? err.message : "Failed to persist segment";
-                console.error("transcript:final error:", message);
                 ack?.({ ok: false, error: message });
             }
         });
         socket.on("meeting:stop", async (rawPayload, ack) => {
             try {
-                const { meetingId } = meetingStopSchema.parse(rawPayload);
+                const { meetingId } = meetingIdSchema.parse(rawPayload);
                 const ownership = await verifyMeetingOwnership(meetingId, userId);
                 if (!ownership.ok) {
                     ack?.({ ok: false, error: ownership.error });
                     socket.emit("meeting:error", { meetingId, error: ownership.error });
                     return;
+                }
+                if (gnaniSession) {
+                    await gnaniSession.close();
+                    gnaniSession = null;
                 }
                 await Meeting_1.Meeting.findByIdAndUpdate(meetingId, {
                     status: "processing",
@@ -128,7 +205,6 @@ function setupSockets(httpServer) {
                 });
                 io.to(`meeting:${meetingId}`).emit("meeting:processing", { meetingId });
                 ack?.({ ok: true });
-                // Run AI notes + PDF generation asynchronously
                 void (async () => {
                     try {
                         const meeting = await Meeting_1.Meeting.findById(meetingId).lean();
@@ -182,7 +258,11 @@ function setupSockets(httpServer) {
                 socket.emit("meeting:error", { error: message });
             }
         });
-        socket.on("disconnect", (reason) => {
+        socket.on("disconnect", async (reason) => {
+            if (gnaniSession) {
+                await gnaniSession.close();
+                gnaniSession = null;
+            }
             console.log(`Socket disconnected: ${socket.id} (${reason})`);
         });
     });

@@ -22,30 +22,22 @@ export function DashboardStats({ stats }: DashboardStatsProps) {
           return (
             <div
               key={stat.id}
-              className="group relative overflow-hidden rounded-xl border border-slate-800/80 bg-gradient-to-b from-slate-900/90 to-slate-900/50 p-5 transition-all hover:border-slate-700/80"
+              className="group relative overflow-hidden rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-5 shadow-xs transition-all hover:border-[#8B7CF6]/50 hover:shadow-sm"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                <span className="text-xs font-medium uppercase tracking-wider text-[#64748B]">
                   {stat.label}
                 </span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-800 bg-slate-800/60 text-sky-400">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E8EAF2] bg-[#F8FAFC] text-[#6D5AE6]">
                   <Icon className="h-4 w-4" />
                 </div>
               </div>
 
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <p className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                <p className="text-2xl font-semibold tracking-tight text-[#172033] sm:text-3xl">
                   {stat.value}
                 </p>
-                <span
-                  className={`text-xs font-medium ${
-                    stat.trend === "up"
-                      ? "text-emerald-400"
-                      : stat.trend === "down"
-                        ? "text-amber-400"
-                        : "text-slate-400"
-                  }`}
-                >
+                <span className="text-xs font-medium text-[#64748B]">
                   {stat.change}
                 </span>
               </div>

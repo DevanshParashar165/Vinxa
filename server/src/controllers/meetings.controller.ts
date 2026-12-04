@@ -1,7 +1,15 @@
 import fs from "fs";
 import type { NextFunction, Request, Response } from "express";
+import { Meeting } from "../models/Meeting";
 import { MeetingNotes } from "../models/MeetingNotes";
-import { getPdfFilePath } from "../services/pdf.service";
+import { TranscriptSegment } from "../models/TranscriptSegment";
+import {
+  generateSummaryPdf,
+  generateTranscriptPdf,
+  getPdfFilePath,
+  getSummaryPdfPath,
+  getTranscriptPdfPath,
+} from "../services/pdf.service";
 import * as meetingService from "../services/meeting.service";
 import {
   createMeetingSchema,
@@ -157,6 +165,117 @@ export async function downloadMeetingPdf(
       return;
     }
     res.download(filePath, `vinxa-meeting-${meetingId}.pdf`);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getLiveMeetings(
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const live = await Meeting.find({
+      status: { $in: ["recording", "processing"] },
+    })
+      .sort({ startedAt: -1, createdAt: -1 })
+      .lean();
+
+    const meetings = await Promise.all(
+      live.map(async (m) => {
+        const segmentCount = await TranscriptSegment.countDocuments({
+          meetingId: m._id,
+          status: "final",
+        });
+        return { ...m, segmentCount };
+      })
+    );
+
+    res.json({ meetings });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMeetingTranscript(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const meetingId = String(req.params.meetingId);
+    const segments = await TranscriptSegment.find({
+      meetingId,
+      status: "final",
+    })
+      .sort({ startTimeMs: 1 })
+      .lean();
+
+    res.json({ segments });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function downloadTranscriptPdf(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const meetingId = String(req.params.meetingId);
+    const meeting = await Meeting.findById(meetingId).lean();
+    if (!meeting) {
+      res.status(404).json({ error: "Meeting not found" });
+      return;
+    }
+
+    const filePath = getTranscriptPdfPath(meetingId);
+    if (!fs.existsSync(filePath)) {
+      await generateTranscriptPdf(meetingId);
+    }
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="vinxa-transcript-${meetingId}.pdf"`
+    );
+    fs.createReadStream(filePath).pipe(res);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function downloadSummaryPdf(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const meetingId = String(req.params.meetingId);
+    const meeting = await Meeting.findById(meetingId).lean();
+    if (!meeting) {
+      res.status(404).json({ error: "Meeting not found" });
+      return;
+    }
+
+    const filePath = getSummaryPdfPath(meetingId);
+    if (!fs.existsSync(filePath)) {
+      const notes = await MeetingNotes.findOne({ meetingId }).lean();
+      if (!notes) {
+        res.status(404).json({ error: "AI summary notes not generated yet" });
+        return;
+      }
+      await generateSummaryPdf(meetingId);
+    }
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="vinxa-summary-${meetingId}.pdf"`
+    );
+    fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     next(err);
   }

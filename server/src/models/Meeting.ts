@@ -1,6 +1,11 @@
 import mongoose, { Schema, type Document } from "mongoose";
 
-export type MeetingStatus = "scheduled" | "recording" | "processing" | "completed";
+export type MeetingStatus =
+  | "scheduled"
+  | "recording"
+  | "processing"
+  | "completed"
+  | "failed";
 
 export interface IMeeting extends Document {
   title: string;
@@ -11,6 +16,8 @@ export interface IMeeting extends Document {
   endedAt?: Date | null;
   duration: number;
   shareToken?: string | null;
+  transcriptPdfUrl?: string | null;
+  summaryPdfUrl?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -22,7 +29,7 @@ const meetingSchema = new Schema<IMeeting>(
     participants: [{ type: Schema.Types.ObjectId, ref: "User" }],
     status: {
       type: String,
-      enum: ["scheduled", "recording", "processing", "completed"],
+      enum: ["scheduled", "recording", "processing", "completed", "failed"],
       default: "scheduled",
       index: true,
     },
@@ -30,6 +37,8 @@ const meetingSchema = new Schema<IMeeting>(
     endedAt: { type: Date, default: null },
     duration: { type: Number, default: 0, min: 0 },
     shareToken: { type: String, unique: true, sparse: true },
+    transcriptPdfUrl: { type: String, default: null },
+    summaryPdfUrl: { type: String, default: null },
   },
   { timestamps: true }
 );

@@ -17,6 +17,7 @@ export interface IMeetingNotes extends Document {
   decisions: string[];
   actionItems: IActionItem[];
   pdfUrl?: string | null;
+  summaryPdfUrl?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +50,7 @@ const meetingNotesSchema = new Schema<IMeetingNotes>(
     decisions: [{ type: String }],
     actionItems: [actionItemSchema],
     pdfUrl: { type: String, default: null },
+    summaryPdfUrl: { type: String, default: null },
   },
   { timestamps: true }
 );

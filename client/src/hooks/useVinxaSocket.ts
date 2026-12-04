@@ -9,6 +9,8 @@ export type VinxaSocketStatus =
   | "reconnecting"
   | "error";
 
+export type GnaniSttStatus = "idle" | "connecting" | "ready" | "error";
+
 export type MeetingLifecycleStatus =
   | "idle"
   | "recording"
@@ -31,6 +33,11 @@ export interface UseVinxaSocketOptions {
 
 export function useVinxaSocket({ userId, authToken }: UseVinxaSocketOptions) {
   const [status, setStatus] = useState<VinxaSocketStatus>("disconnected");
+  const [sttStatus, setSttStatus] = useState<GnaniSttStatus>("idle");
+  const [interimText, setInterimText] = useState("");
+  const [finalSegments, setFinalSegments] = useState<FinalTranscriptSegment[]>(
+    []
+  );
   const [meetingStatus, setMeetingStatus] =
     useState<MeetingLifecycleStatus>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -86,55 +93,103 @@ export function useVinxaSocket({ userId, authToken }: UseVinxaSocketOptions) {
     }
   }, [emitWithAck]);
 
-  const connect = useCallback(() => {
-    if (socketRef.current?.connected) return;
+  const connect = useCallback((): Promise<void> => {
+    if (socketRef.current?.connected) return Promise.resolve();
 
     setError(null);
     setStatus("connecting");
 
-    const socket = io(getSocketOrigin(), {
-      transports: ["websocket", "polling"],
-      auth: { token: authToken, userId },
-      reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000,
-    });
+    return new Promise((resolve, reject) => {
+      const socket = io(getSocketOrigin(), {
+        transports: ["websocket", "polling"],
+        auth: { token: authToken, userId },
+        reconnection: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 1000,
+      });
 
-    socket.on("connect", () => {
-      setStatus("connected");
-      setError(null);
-      void flushRetryQueue();
-    });
+      const onInitialConnect = () => {
+        setStatus("connected");
+        setError(null);
+        void flushRetryQueue();
+        resolve();
+      };
 
-    socket.on("disconnect", () => {
-      setStatus("disconnected");
-    });
+      const onInitialError = (err: Error) => {
+        setStatus("error");
+        setError(err.message);
+        reject(err);
+      };
 
-    socket.io.on("reconnect_attempt", () => {
-      setStatus("reconnecting");
-    });
+      socket.once("connect", onInitialConnect);
+      socket.once("connect_error", onInitialError);
 
-    socket.on("connect_error", (err) => {
-      setStatus("error");
-      setError(err.message);
-    });
+      socket.on("connect", () => {
+        setStatus("connected");
+        setError(null);
+        void flushRetryQueue();
+      });
 
-    socket.on("meeting:processing", () => {
-      setMeetingStatus("processing");
-    });
+      socket.on("disconnect", () => {
+        setStatus("disconnected");
+      });
 
-    socket.on("meeting:completed", () => {
-      setMeetingStatus("completed");
-    });
+      socket.io.on("reconnect_attempt", () => {
+        setStatus("reconnecting");
+      });
 
-    socket.on("meeting:error", (payload: { error?: string }) => {
-      setMeetingStatus("error");
-      if (payload?.error) {
-        setError(payload.error);
-      }
-    });
+      socket.on("connect_error", (err) => {
+        setStatus("error");
+        setError(err.message);
+      });
 
-    socketRef.current = socket;
+      socket.on("meeting:processing", () => {
+        setMeetingStatus("processing");
+      });
+
+      socket.on("meeting:completed", () => {
+        setMeetingStatus("completed");
+      });
+
+      socket.on("meeting:error", (payload: { error?: string }) => {
+        setMeetingStatus("error");
+        if (payload?.error) {
+          setError(payload.error);
+        }
+      });
+
+      socket.on("stt:ready", () => {
+        setSttStatus("ready");
+      });
+
+      socket.on("stt:interim", (payload: { text?: string }) => {
+        if (payload?.text) {
+          setInterimText(payload.text);
+        }
+      });
+
+      socket.on("transcript:final", (segment: FinalTranscriptSegment) => {
+        setInterimText("");
+        setFinalSegments((prev) =>
+          prev.some((s) => s.segmentId === segment.segmentId)
+            ? prev
+            : [...prev, segment]
+        );
+      });
+
+      socket.on("stt:error", (payload: { error?: string }) => {
+        setSttStatus("error");
+        if (payload?.error) {
+          setError(payload.error);
+        }
+      });
+
+      socket.on("stt:closed", () => {
+        setSttStatus("idle");
+      });
+
+      socketRef.current = socket;
+    });
   }, [authToken, flushRetryQueue, userId]);
 
   const disconnect = useCallback(() => {
@@ -144,6 +199,13 @@ export function useVinxaSocket({ userId, authToken }: UseVinxaSocketOptions) {
     }
     setStatus("disconnected");
   }, []);
+
+  const joinMeeting = useCallback(
+    async (meetingId: string) => {
+      return emitWithAck("meeting:join", { meetingId });
+    },
+    [emitWithAck]
+  );
 
   const startMeeting = useCallback(
     async (meetingId: string) => {
@@ -182,6 +244,30 @@ export function useVinxaSocket({ userId, authToken }: UseVinxaSocketOptions) {
     [emitWithAck]
   );
 
+  const startStt = useCallback(
+    async (meetingId: string) => {
+      setSttStatus("connecting");
+      setInterimText("");
+      setFinalSegments([]);
+      const ack = await emitWithAck("stt:start", { meetingId });
+      if (!ack.ok && ack.error) {
+        setSttStatus("error");
+        setError(ack.error);
+      }
+      return ack;
+    },
+    [emitWithAck]
+  );
+
+  const sendAudioChunk = useCallback(
+    (meetingId: string, audioBase64: string) => {
+      const socket = socketRef.current;
+      if (!socket || !socket.connected) return;
+      socket.emit("stt:audio", { meetingId, audioBase64 });
+    },
+    []
+  );
+
   useEffect(() => {
     return () => {
       disconnect();
@@ -190,13 +276,19 @@ export function useVinxaSocket({ userId, authToken }: UseVinxaSocketOptions) {
 
   return {
     status,
+    sttStatus,
+    interimText,
+    finalSegments,
     meetingStatus,
     error,
     pendingCount,
     connect,
     disconnect,
+    joinMeeting,
     startMeeting,
     stopMeeting,
+    startStt,
+    sendAudioChunk,
     sendFinalTranscript,
   };
 }

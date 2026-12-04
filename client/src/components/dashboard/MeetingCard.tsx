@@ -3,21 +3,30 @@ import { Link } from "react-router-dom";
 import {
   Calendar,
   Clock,
-  FileText,
   Users,
   ArrowUpRight,
   CheckCircle2,
   Loader2,
   AlertCircle,
+  Radio,
 } from "lucide-react";
-import type { Meeting, MeetingStatus } from "@/types/meeting";
+
+export interface MeetingListItem {
+  _id: string;
+  title: string;
+  status: "scheduled" | "recording" | "processing" | "completed" | "failed";
+  duration?: number;
+  participants?: string[];
+  createdAt?: string;
+  shareToken?: string | null;
+}
 
 export interface MeetingCardProps {
-  meeting: Meeting;
+  meeting: MeetingListItem;
 }
 
 const STATUS_CONFIG: Record<
-  MeetingStatus,
+  MeetingListItem["status"],
   {
     label: string;
     badgeClass: string;
@@ -26,43 +35,58 @@ const STATUS_CONFIG: Record<
 > = {
   completed: {
     label: "Completed",
-    badgeClass:
-      "border-emerald-500/20 bg-emerald-500/10 text-emerald-300",
+    badgeClass: "border-[#16A34A]/20 bg-[#16A34A]/10 text-[#16A34A]",
     icon: CheckCircle2,
+  },
+  recording: {
+    label: "Recording",
+    badgeClass: "border-[#EF4444]/20 bg-[#EF4444]/10 text-[#EF4444]",
+    icon: Radio,
   },
   processing: {
     label: "Processing",
-    badgeClass: "border-sky-500/20 bg-sky-500/10 text-sky-300",
+    badgeClass: "border-[#F59E0B]/20 bg-[#F59E0B]/10 text-[#F59E0B]",
     icon: Loader2,
   },
   scheduled: {
     label: "Scheduled",
-    badgeClass: "border-slate-700 bg-slate-800/80 text-slate-300",
+    badgeClass: "border-[#E8EAF2] bg-[#F8FAFC] text-[#64748B]",
     icon: Calendar,
   },
   failed: {
     label: "Attention",
-    badgeClass: "border-rose-500/20 bg-rose-500/10 text-rose-300",
+    badgeClass: "border-[#EF4444]/20 bg-[#EF4444]/10 text-[#EF4444]",
     icon: AlertCircle,
   },
 };
 
+function formatDuration(seconds?: number): string {
+  if (!seconds || seconds <= 0) return "0m";
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 export function MeetingCard({ meeting }: MeetingCardProps) {
-  const status = STATUS_CONFIG[meeting.status];
+  const status = STATUS_CONFIG[meeting.status] ?? STATUS_CONFIG.scheduled;
   const StatusIcon = status.icon;
-  const visibleParticipants = meeting.participants.slice(0, 3);
-  const extraCount = meeting.participants.length - visibleParticipants.length;
+  const dateLabel = meeting.createdAt
+    ? new Date(meeting.createdAt).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "Recent";
 
   return (
     <Link
-      to={`/meetings/${meeting.id}`}
-      className="group flex flex-col justify-between gap-4 rounded-xl border border-slate-800/80 bg-slate-900/60 p-5 transition-all hover:border-slate-700 hover:bg-slate-900/90 sm:flex-row sm:items-center"
+      to={`/meetings/${meeting._id}`}
+      className="group flex flex-col justify-between rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-5 shadow-xs transition-all hover:border-[#8B7CF6]/50 hover:shadow-sm"
     >
-      <div className="min-w-0 flex-1 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="truncate text-base font-semibold text-white transition-colors group-hover:text-sky-300">
-            {meeting.title}
-          </h3>
+      <div>
+        <div className="flex items-start justify-between gap-3">
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${status.badgeClass}`}
           >
@@ -73,47 +97,26 @@ export function MeetingCard({ meeting }: MeetingCardProps) {
             />
             {status.label}
           </span>
+          <ArrowUpRight className="h-4 w-4 text-[#64748B] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#6D5AE6]" />
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <Calendar className="h-3.5 w-3.5 text-slate-500" />
-            {meeting.date} · {meeting.time}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 text-slate-500" />
-            {meeting.duration}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Users className="h-3.5 w-3.5 text-slate-500" />
-            {meeting.participants.length} participants
-          </span>
-        </div>
+        <h3 className="mt-3 line-clamp-1 text-base font-semibold text-[#172033] group-hover:text-[#6D5AE6]">
+          {meeting.title}
+        </h3>
       </div>
 
-      {/* Right: Participants + View Notes */}
-      <div className="flex items-center justify-between gap-4 sm:justify-end">
-        <div className="flex -space-x-2">
-          {visibleParticipants.map((p) => (
-            <div
-              key={p.id}
-              title={p.name}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-700/70"
-            >
-              {p.initials}
-            </div>
-          ))}
-          {extraCount > 0 && (
-            <div className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-900 bg-slate-800/90 text-[10px] font-medium text-slate-400 ring-1 ring-slate-700/70">
-              +{extraCount}
-            </div>
-          )}
-        </div>
-
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors group-hover:border-sky-500/40 group-hover:bg-sky-500/10 group-hover:text-sky-300">
-          <FileText className="h-3.5 w-3.5" />
-          View Notes
-          <ArrowUpRight className="h-3.5 w-3.5 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-sky-300" />
+      <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[#E8EAF2] pt-3 text-xs text-[#64748B]">
+        <span className="inline-flex items-center gap-1.5">
+          <Calendar className="h-3.5 w-3.5" />
+          {dateLabel}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Clock className="h-3.5 w-3.5" />
+          {formatDuration(meeting.duration)}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Users className="h-3.5 w-3.5" />
+          {meeting.participants?.length ?? 0}
         </span>
       </div>
     </Link>

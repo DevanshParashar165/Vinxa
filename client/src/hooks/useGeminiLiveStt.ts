@@ -34,6 +34,8 @@ export function useGeminiLiveStt(
   const wsRef = useRef<WebSocket | null>(null);
   const onFinalSegmentRef = useRef(onFinalSegment);
   onFinalSegmentRef.current = onFinalSegment;
+  const activeMeetingIdRef = useRef(meetingId);
+  activeMeetingIdRef.current = meetingId;
   const isReadyRef = useRef(false);
   const sessionStartMsRef = useRef<number>(0);
   const segmentStartMsRef = useRef<number>(0);
@@ -48,12 +50,16 @@ export function useGeminiLiveStt(
     setStatus("disconnected");
   }, []);
 
-  const connect = useCallback(async () => {
-    setError(null);
-    setStatus("connecting");
-    isReadyRef.current = false;
-    interimBufferRef.current = "";
-    setInterimText("");
+  const connect = useCallback(
+    async (overrideMeetingId?: string) => {
+      if (overrideMeetingId) {
+        activeMeetingIdRef.current = overrideMeetingId;
+      }
+      setError(null);
+      setStatus("connecting");
+      isReadyRef.current = false;
+      interimBufferRef.current = "";
+      setInterimText("");
 
     try {
       const { data } = await api.post<{ token: string; model: string }>(
@@ -91,14 +97,18 @@ export function useGeminiLiveStt(
           }
 
           const parts = msg.serverContent?.modelTurn?.parts;
-          if (Array.isArray(parts)) {
-            const chunkText = parts
-              .map((p: { text?: string }) => p.text ?? "")
-              .join("");
-            if (chunkText) {
-              interimBufferRef.current += chunkText;
-              setInterimText(interimBufferRef.current);
-            }
+          const modelText = Array.isArray(parts)
+            ? parts.map((p: { text?: string }) => p.text ?? "").join("")
+            : "";
+          const inputText =
+            msg.serverContent?.inputTranscription?.text ??
+            msg.serverContent?.outputTranscription?.text ??
+            "";
+          const chunkText = modelText || inputText;
+
+          if (chunkText) {
+            interimBufferRef.current += chunkText;
+            setInterimText(interimBufferRef.current);
           }
 
           if (msg.serverContent?.turnComplete) {
@@ -106,7 +116,7 @@ export function useGeminiLiveStt(
             if (finalizedText) {
               const nowOffset = Date.now() - sessionStartMsRef.current;
               const segment: FinalTranscriptSegment = {
-                meetingId,
+                meetingId: activeMeetingIdRef.current,
                 segmentId: crypto.randomUUID(),
                 text: finalizedText,
                 speakerId: null,

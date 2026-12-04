@@ -28,10 +28,10 @@ interface MeetingNotesData {
 }
 
 const PRIORITY_STYLES: Record<ActionItem["priority"], string> = {
-  LOW: "border-slate-700 bg-slate-800/80 text-slate-300",
-  MEDIUM: "border-sky-500/30 bg-sky-500/10 text-sky-300",
-  HIGH: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-  URGENT: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+  LOW: "border-[#E8EAF2] bg-[#F8FAFC] text-[#64748B]",
+  MEDIUM: "border-[#6D5AE6]/25 bg-[#6D5AE6]/10 text-[#6D5AE6]",
+  HIGH: "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#F59E0B]",
+  URGENT: "border-[#EF4444]/30 bg-[#EF4444]/10 text-[#EF4444]",
 };
 
 export default function MeetingDetailPage() {
@@ -55,7 +55,8 @@ export default function MeetingDetailPage() {
       .catch((err) => {
         if (active) {
           setError(
-            err?.response?.data?.error ?? "Notes not generated yet for this meeting."
+            err?.response?.data?.error ??
+              "Notes not generated yet for this meeting."
           );
           setLoading(false);
         }
@@ -75,7 +76,7 @@ export default function MeetingDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/meetings"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#E8EAF2] bg-[#FFFFFF] px-4 py-2 text-sm font-medium text-[#172033] hover:bg-[#F8FAFC]"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Meetings
@@ -86,7 +87,7 @@ export default function MeetingDetailPage() {
               href={notes.pdfUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#6D5AE6] px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#5b48d6]"
             >
               <Download className="h-4 w-4" />
               Download PDF
@@ -95,60 +96,60 @@ export default function MeetingDetailPage() {
         </div>
 
         {loading && (
-          <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-8 text-sm text-slate-400">
+          <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-8 text-sm text-[#64748B]">
             Loading meeting intelligence...
           </div>
         )}
 
         {!loading && error && (
-          <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-8">
+          <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-8 shadow-xs">
             <div className="flex items-center gap-3">
-              <FileText className="h-5 w-5 text-sky-400" />
-              <p className="text-sm text-slate-300">{error}</p>
+              <FileText className="h-5 w-5 text-[#6D5AE6]" />
+              <p className="text-sm text-[#64748B]">{error}</p>
             </div>
           </div>
         )}
 
         {!loading && notes && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-6">
-              <div className="flex items-center gap-2 text-sky-400">
+            <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-6 shadow-xs">
+              <div className="flex items-center gap-2 text-[#6D5AE6]">
                 <Sparkles className="h-4 w-4" />
-                <h2 className="text-sm font-semibold uppercase tracking-wider">
+                <h2 className="text-xs font-semibold uppercase tracking-wider">
                   Summary
                 </h2>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-slate-200">
+              <p className="mt-3 text-sm leading-relaxed text-[#172033]">
                 {notes.summary}
               </p>
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-6">
-                <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+              <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-6 shadow-xs">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
                   Key Points
                 </h3>
-                <ul className="mt-3 space-y-2 text-sm text-slate-200">
+                <ul className="mt-3 space-y-2 text-sm text-[#172033]">
                   {notes.keyPoints.map((kp, i) => (
                     <li key={i} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#6D5AE6]" />
                       <span>{kp}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-6">
-                <div className="flex items-center gap-2 text-emerald-400">
+              <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-6 shadow-xs">
+                <div className="flex items-center gap-2 text-[#16A34A]">
                   <CheckCircle2 className="h-4 w-4" />
-                  <h3 className="text-sm font-semibold uppercase tracking-wider">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider">
                     Decisions
                   </h3>
                 </div>
-                <ul className="mt-3 space-y-2 text-sm text-slate-200">
+                <ul className="mt-3 space-y-2 text-sm text-[#172033]">
                   {notes.decisions.map((d, i) => (
                     <li key={i} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#16A34A]" />
                       <span>{d}</span>
                     </li>
                   ))}
@@ -156,10 +157,10 @@ export default function MeetingDetailPage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-6">
-              <div className="flex items-center gap-2 text-amber-400">
+            <div className="rounded-xl border border-[#E8EAF2] bg-[#FFFFFF] p-6 shadow-xs">
+              <div className="flex items-center gap-2 text-[#F59E0B]">
                 <ListChecks className="h-4 w-4" />
-                <h3 className="text-sm font-semibold uppercase tracking-wider">
+                <h3 className="text-xs font-semibold uppercase tracking-wider">
                   Action Items
                 </h3>
               </div>
@@ -167,12 +168,16 @@ export default function MeetingDetailPage() {
                 {notes.actionItems.map((item, i) => (
                   <div
                     key={i}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E8EAF2] bg-[#F8FAFC] p-3.5"
                   >
                     <div>
-                      <p className="text-sm text-slate-100">{item.text}</p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        {item.assignee ? `Assignee: ${item.assignee}` : "Unassigned"}
+                      <p className="text-sm font-medium text-[#172033]">
+                        {item.text}
+                      </p>
+                      <p className="mt-1 text-xs text-[#64748B]">
+                        {item.assignee
+                          ? `Assignee: ${item.assignee}`
+                          : "Unassigned"}
                         {item.dueDate ? ` · Due: ${item.dueDate}` : ""}
                       </p>
                     </div>

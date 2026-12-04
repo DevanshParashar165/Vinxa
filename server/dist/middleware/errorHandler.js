@@ -39,8 +39,12 @@ function errorHandler(err, _req, res, _next) {
         res.status(409).json({ error: "Duplicate resource" });
         return;
     }
-    console.error("Unhandled server error:", err);
+    const message = err instanceof Error ? err.message : "Internal server error";
+    console.error("Unhandled server error:", message);
+    if (process.env.NODE_ENV !== "production" && err instanceof Error && err.stack) {
+        console.error(err.stack);
+    }
     res.status(500).json({
-        error: err instanceof Error ? err.message : "Internal server error",
+        error: message,
     });
 }
