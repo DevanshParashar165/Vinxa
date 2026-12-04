@@ -1,0 +1,170 @@
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.getMeetings = getMeetings;
+exports.createMeeting = createMeeting;
+exports.getMeeting = getMeeting;
+exports.updateMeeting = updateMeeting;
+exports.deleteMeeting = deleteMeeting;
+exports.stopMeeting = stopMeeting;
+exports.shareMeeting = shareMeeting;
+exports.getMeetingNotes = getMeetingNotes;
+exports.downloadMeetingPdf = downloadMeetingPdf;
+const fs_1 = __importDefault(require("fs"));
+const MeetingNotes_1 = require("../models/MeetingNotes");
+const pdf_service_1 = require("../services/pdf.service");
+const meetingService = __importStar(require("../services/meeting.service"));
+const meeting_validator_1 = require("../validators/meeting.validator");
+async function getMeetings(_req, res, next) {
+    try {
+        const meetings = await meetingService.listMeetings();
+        res.json({ meetings });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function createMeeting(req, res, next) {
+    try {
+        const parsed = meeting_validator_1.createMeetingSchema.parse(req.body);
+        const meeting = await meetingService.createMeeting(parsed);
+        res.status(201).json({ meeting });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function getMeeting(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const meeting = await meetingService.getMeetingById(meetingId);
+        if (!meeting) {
+            res.status(404).json({ error: "Meeting not found" });
+            return;
+        }
+        res.json({ meeting });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function updateMeeting(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const parsed = meeting_validator_1.updateMeetingSchema.parse(req.body);
+        const meeting = await meetingService.updateMeeting(meetingId, parsed);
+        if (!meeting) {
+            res.status(404).json({ error: "Meeting not found" });
+            return;
+        }
+        res.json({ meeting });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function deleteMeeting(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const meeting = await meetingService.deleteMeeting(meetingId);
+        if (!meeting) {
+            res.status(404).json({ error: "Meeting not found" });
+            return;
+        }
+        res.json({ deleted: true });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function stopMeeting(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const meeting = await meetingService.stopMeeting(meetingId);
+        if (!meeting) {
+            res.status(404).json({ error: "Meeting not found" });
+            return;
+        }
+        res.json({ meeting });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function shareMeeting(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const meeting = await meetingService.shareMeeting(meetingId);
+        if (!meeting) {
+            res.status(404).json({ error: "Meeting not found" });
+            return;
+        }
+        res.json({ shareToken: meeting.shareToken, meeting });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function getMeetingNotes(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const notes = await MeetingNotes_1.MeetingNotes.findOne({ meetingId }).lean();
+        if (!notes) {
+            res.status(404).json({ error: "Meeting notes not found" });
+            return;
+        }
+        res.json({ notes });
+    }
+    catch (err) {
+        next(err);
+    }
+}
+async function downloadMeetingPdf(req, res, next) {
+    try {
+        const meetingId = String(req.params.meetingId);
+        const filePath = (0, pdf_service_1.getPdfFilePath)(meetingId);
+        if (!fs_1.default.existsSync(filePath)) {
+            res.status(404).json({ error: "PDF not found" });
+            return;
+        }
+        res.download(filePath, `vinxa-meeting-${meetingId}.pdf`);
+    }
+    catch (err) {
+        next(err);
+    }
+}
