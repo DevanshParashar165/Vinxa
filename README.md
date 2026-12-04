@@ -237,3 +237,7 @@ Make sure MongoDB is running and `server/.env` is configured before starting the
 ## License
 
 This project is private. Add a license file before distributing it as open source.
+
+## Demo link of Application
+
+https://www.loom.com/share/2a6fd4bc9488493b9641f0ece2b739a1
